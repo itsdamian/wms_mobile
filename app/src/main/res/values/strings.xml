@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">PDA Print Agent</string>
+    <string name="service_notification_title">Print Agent Running</string>
+    <string name="service_notification_text">Local print service is active</string>
+    <string name="channel_name">Print Agent Service</string>
+    <string name="channel_description">Notification for print agent foreground service</string>
+</resources>

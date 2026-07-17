@@ -1,0 +1,31 @@
+# Android NDK Configuration for Cross-Compilation
+# Requires Android NDK to be installed and ANDROID_NDK_HOME environment variable set,
+# with $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/<host-tag>/bin on PATH.
+#
+# NDK r23+ (this project targets r25c) no longer ships unversioned binutils wrappers
+# (e.g. aarch64-linux-android-clang) — only API-level-suffixed clang wrappers and a
+# single shared llvm-ar. minSdk is 26 (app/build.gradle.kts), hence the "26" suffix below.
+
+[target.aarch64-linux-android]
+ar = "llvm-ar"
+linker = "aarch64-linux-android26-clang"
+
+[target.armv7-linux-androideabi]
+ar = "llvm-ar"
+linker = "armv7a-linux-androideabi26-clang"
+
+[target.i686-linux-android]
+ar = "llvm-ar"
+linker = "i686-linux-android26-clang"
+
+[target.x86_64-linux-android]
+ar = "llvm-ar"
+linker = "x86_64-linux-android26-clang"
+
+[build]
+target-dir = "target"
+
+# Environment variables for Android NDK
+# Set these in your environment or CI/CD pipeline:
+# export ANDROID_NDK_HOME=/path/to/ndk
+# export PATH=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH

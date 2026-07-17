@@ -1,0 +1,9 @@
+{
+  "wms_frontend_url": "https://wms.example.com",
+  "rust_agent_port": 3100,
+  "bluetooth_device_mac": "00:11:22:33:44:55",
+  "auto_reconnect": true,
+  "max_reconnect_attempts": 5,
+  "log_level": "info",
+  "request_timeout_secs": 3
+}

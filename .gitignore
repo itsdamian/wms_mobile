@@ -1,0 +1,52 @@
+# Android
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.ap_
+*.aab
+*.idsig
+
+# Keystore files (NEVER commit these!)
+*.jks
+*.keystore
+/keystore/
+
+# Gradle
+.gradle/
+build/
+
+# Android Studio
+*.iml
+.idea/
+.navigation/
+captures/
+output.json
+
+# NDK
+obj/
+.externalNativeBuild/
+
+# Rust
+rust-agent/target/
+rust-agent/Cargo.lock
+**/*.rs.bk
+
+# JNI libs (generated)
+app/src/main/jniLibs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Kiro
+.kiro/

@@ -1,0 +1,50 @@
+========================================
+Android Icon 快速設定（3 分鐘完成）
+========================================
+
+✅ 已完成：
+   - AndroidManifest.xml 已設定 icon
+   - Adaptive icon XML 已建立
+   - 目錄結構已準備好
+
+⏳ 你需要做的：
+
+1. 開啟瀏覽器前往：
+   https://icon.kitchen/
+
+2. 上傳 logo：
+   app/src/main/res/logo.svg
+
+3. 調整設定：
+   - Padding: 15%
+   - Background: #3DDC84
+   - Shape: 選你喜歡的
+
+4. 下載 ZIP 檔案
+
+5. 執行安裝腳本：
+   .\install-icons-from-zip.ps1
+
+6. 重新建置：
+   .\gradlew assembleRelease
+
+完成！
+
+========================================
+其他工具腳本：
+========================================
+
+- install-icons-from-zip.ps1
+  → 從 Icon Kitchen ZIP 安裝 icons
+
+- simple-icon-converter.py
+  → 如果你有 PNG 檔案，轉換成各種尺寸
+
+- change-icon-background.py
+  → 修改 icon 背景顏色
+  → 用法：python change-icon-background.py #FFFFFF
+
+- ICON_SETUP_INSTRUCTIONS.md
+  → 完整的設定說明文件
+
+========================================
