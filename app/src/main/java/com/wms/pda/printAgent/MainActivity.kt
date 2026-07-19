@@ -1,10 +1,12 @@
 package com.wms.pda.printAgent
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +19,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 
 /**
  * MainActivity - WebView container
@@ -30,9 +34,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var rustAgentService: RustAgentService? = null
     private var serviceBound = false
+    private var loadedWmsUrl: String? = null
     
     companion object {
         private const val TAG = "MainActivity"
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1002
     }
     
     /**
@@ -131,9 +137,31 @@ class MainActivity : AppCompatActivity() {
      */
     private fun initializeApp() {
         Log.i(TAG, "Initializing app...")
+        requestNotificationPermissionIfNeeded()
         setupWebView()
         loadWmsFrontend()
         startRustAgentService()
+    }
+
+    /**
+     * On Android 13+ (API 33), posted notifications (including the
+     * foreground service's) are silently suppressed unless this runtime
+     * permission is granted. Not fatal if denied - the service still runs,
+     * the notification just won't be visible.
+     */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                NOTIFICATION_PERMISSION_REQUEST_CODE
+            )
+        }
     }
     
     /**
@@ -195,7 +223,23 @@ class MainActivity : AppCompatActivity() {
     private fun loadWmsFrontend() {
         val config = configManager.loadConfig()
         Log.i(TAG, "Loading WMS frontend: ${config.wmsFrontendUrl}")
+        loadedWmsUrl = config.wmsFrontendUrl
         webView.loadUrl(config.wmsFrontendUrl)
+    }
+
+    /**
+     * Re-reads config.json and reloads the WebView if the WMS frontend URL
+     * was changed (e.g. via the diagnostic tool) since it was last loaded,
+     * so the change takes effect without restarting the app.
+     */
+    private fun reloadWmsFrontendIfChanged() {
+        val currentUrl = loadedWmsUrl ?: return
+        val newUrl = configManager.loadConfig().wmsFrontendUrl
+        if (newUrl != currentUrl) {
+            Log.i(TAG, "WMS frontend URL changed, reloading: $newUrl")
+            loadedWmsUrl = newUrl
+            webView.loadUrl(newUrl)
+        }
     }
     
     // ========== Service Management ==========
@@ -295,6 +339,7 @@ class MainActivity : AppCompatActivity() {
         Log.d(TAG, "onResume: Resuming WebView")
         webView.onResume()
         webView.resumeTimers()
+        reloadWmsFrontendIfChanged()
     }
     
     override fun onPause() {

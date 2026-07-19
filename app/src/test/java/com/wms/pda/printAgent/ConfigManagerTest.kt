@@ -1,6 +1,7 @@
 package com.wms.pda.printAgent
 
 import android.content.Context
+import android.content.res.AssetManager
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -8,32 +9,45 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mock
 import org.mockito.Mockito.*
-import org.mockito.junit.MockitoJUnitRunner
+import org.mockito.MockitoAnnotations
+import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.io.IOException
 
 /**
  * Unit tests for ConfigManager
  * Requirements: 3.1, 7.1
+ *
+ * Runs under Robolectric (not a plain Mockito runner) because ConfigManager
+ * calls android.util.Log, which throws "not mocked" without a shadow.
  */
-@RunWith(MockitoJUnitRunner::class)
+@RunWith(RobolectricTestRunner::class)
 class ConfigManagerTest {
-    
+
     @Mock
     private lateinit var mockContext: Context
-    
+
     private lateinit var configManager: ConfigManager
     private lateinit var testConfigFile: File
     private lateinit var testFilesDir: File
-    
+
     @Before
     fun setup() {
+        MockitoAnnotations.openMocks(this)
+
         // Create a temporary directory for test files
         testFilesDir = createTempDir("config_test")
         testConfigFile = File(testFilesDir, "config.json")
-        
+
         // Mock context to return our test directory
         `when`(mockContext.filesDir).thenReturn(testFilesDir)
-        
+
+        // No bundled asset in this mock context - simulates the "copy from
+        // assets failed" path so ConfigManager falls back to in-code defaults.
+        val mockAssets = mock(AssetManager::class.java)
+        `when`(mockAssets.open(anyString())).thenThrow(IOException("no asset in test context"))
+        `when`(mockContext.assets).thenReturn(mockAssets)
+
         configManager = ConfigManager(mockContext)
     }
     

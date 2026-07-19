@@ -342,6 +342,11 @@ impl BluetoothConfig {
 pub struct BluetoothManager {
     connection: Arc<Mutex<Option<BluetoothConnection>>>,
     config: BluetoothConfig,
+    // When set, the MAC address is re-read from the (hot-reloading) config
+    // manager on every connection attempt instead of using the value the
+    // manager was constructed with, so config.json edits take effect without
+    // an app restart.
+    config_manager: Option<Arc<crate::config::ConfigManager>>,
     reconnect_attempts: Arc<Mutex<u32>>,
 }
 
@@ -355,7 +360,7 @@ impl BluetoothManager {
     /// Create a new Bluetooth Manager with custom configuration
     pub fn with_config(config: BluetoothConfig) -> Self {
         log::info!("Initializing Bluetooth Manager");
-        
+
         if config.device_address.is_empty() {
             log::warn!("No device address configured. Connection will fail until address is set.");
         }
@@ -363,6 +368,7 @@ impl BluetoothManager {
         Self {
             connection: Arc::new(Mutex::new(None)),
             config,
+            config_manager: None,
             reconnect_attempts: Arc::new(Mutex::new(0)),
         }
     }
@@ -373,8 +379,27 @@ impl BluetoothManager {
         Self::with_config(config)
     }
 
-    /// Get the current device address
+    /// Create a new Bluetooth Manager backed by a hot-reloading config manager.
+    /// The device MAC address is re-read from the config manager on every
+    /// (re)connection attempt, so updates to config.json take effect live.
+    pub fn with_config_manager(config_manager: Arc<crate::config::ConfigManager>) -> Self {
+        let mut manager = Self::with_config(BluetoothConfig::default());
+        manager.config_manager = Some(config_manager);
+        manager
+    }
+
+    /// Get the current device address, preferring the live value from the
+    /// config manager (if any) over the address the manager was built with.
     pub fn device_address(&self) -> String {
+        self.current_device_address()
+    }
+
+    fn current_device_address(&self) -> String {
+        if let Some(cm) = &self.config_manager {
+            if let Some(mac) = cm.get_config().bluetooth_device_mac {
+                return mac;
+            }
+        }
         self.config.device_address.clone()
     }
 
@@ -463,14 +488,18 @@ impl BluetoothManager {
         
         tokio::time::sleep(backoff).await;
 
+        // Re-read the device address in case config.json was updated since
+        // the manager was created or since the last reconnect attempt.
+        let device_address = self.current_device_address();
+
         // Check if device address is configured
-        if self.config.device_address.is_empty() {
+        if device_address.is_empty() {
             log::error!("Cannot reconnect: no device address configured");
             return Err(BluetoothError::DeviceNotFound);
         }
 
         // Attempt to establish new connection
-        match BluetoothConnection::connect(&self.config.device_address).await {
+        match BluetoothConnection::connect(&device_address).await {
             Ok(new_conn) => {
                 log::info!("Reconnection successful");
                 *self.connection.lock().unwrap() = Some(new_conn);

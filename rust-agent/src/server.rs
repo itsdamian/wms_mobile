@@ -70,15 +70,16 @@ pub fn start_server(port: u16, config_path: String) -> io::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     
     runtime.block_on(async move {
-        // Get Bluetooth MAC from config if available
-        let bt_mac = config_manager
-            .as_ref()
-            .and_then(|cm| cm.get_config().bluetooth_device_mac);
-        
-        // Create the Bluetooth manager
-        let bt_manager = if let Some(mac) = bt_mac {
-            log::info!("Using Bluetooth device from config: {}", mac);
-            Arc::new(BluetoothManager::with_device(mac))
+        // Create the Bluetooth manager. When a config manager is available,
+        // the manager re-reads the device MAC from it on every (re)connect
+        // attempt, so config.json edits (e.g. from the in-app diagnostic
+        // tool) take effect without restarting the app.
+        let bt_manager = if let Some(cm) = config_manager {
+            log::info!(
+                "Using Bluetooth device from config: {:?}",
+                cm.get_config().bluetooth_device_mac
+            );
+            Arc::new(BluetoothManager::with_config_manager(cm))
         } else {
             log::info!("No Bluetooth device configured, using default");
             Arc::new(BluetoothManager::new())

@@ -1,7 +1,10 @@
 package com.wms.pda.printAgent
 
+import android.Manifest
+import android.app.Application
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -10,6 +13,7 @@ import org.mockito.Mockito.*
 import org.mockito.MockitoAnnotations
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,10 +33,22 @@ class MainActivityTest {
     @Before
     fun setup() {
         MockitoAnnotations.openMocks(this)
+
+        // Robolectric does not auto-grant dangerous/runtime permissions from
+        // the manifest, so without this MainActivity's permission check shows
+        // the explanation dialog instead of initializing the WebView.
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(
+            Manifest.permission.BLUETOOTH,
+            Manifest.permission.BLUETOOTH_ADMIN,
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.POST_NOTIFICATIONS
+        )
+
         activity = Robolectric.buildActivity(MainActivity::class.java)
             .create()
             .get()
-        
+
         // Get WebView reference from activity
         webView = activity.findViewById(R.id.webView)
     }
