@@ -11,9 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -39,7 +37,6 @@ class RustAgentService : Service() {
         
         // Crash log file
         private const val CRASH_LOG_FILE = "rust_agent_crash.log"
-        private const val MAX_CRASH_LOG_SIZE = 1024 * 1024 // 1MB
         
         // Load native library
         init {
@@ -65,12 +62,9 @@ class RustAgentService : Service() {
     
     private external fun startRustServerNative(port: Int, configPath: String): Int
     
-    private var rustProcess: Process? = null
-    private var monitorThread: Thread? = null
     private var memoryMonitorThread: Thread? = null
     private val isRunning = AtomicBoolean(false)
     private var restartAttempts = 0
-    private var lastCrashTime: Long = 0
     
     // Fallback HTTP server
     private var simpleHttpServer: SimpleHttpServer? = null
@@ -132,6 +126,28 @@ class RustAgentService : Service() {
         stopRustAgent()
         
         super.onDestroy()
+    }
+    
+    /**
+     * Called when the user swipes the app away from the recent tasks list.
+     *
+     * The native Rust server started via JNI has no graceful shutdown path
+     * (it's not a spawned `Process`, it's a JNI call running actix-web on
+     * its own tokio runtime inside this process). If we let the process
+     * survive after the task is removed, a later relaunch would re-enter
+     * the native library while that server/runtime is still running, which
+     * previously caused a native SIGABRT crash on the second launch.
+     *
+     * To guarantee the next launch starts from a clean process, kill this
+     * process outright when the task is removed instead of trying to leave
+     * the foreground service running in the background.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "onTaskRemoved: app swiped from recents, stopping service and process")
+        stopRustAgent()
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
     
     /**
@@ -267,12 +283,6 @@ class RustAgentService : Service() {
             
             Log.i(TAG, "Rust Agent thread started")
             
-            // Start monitoring thread
-            startProcessMonitor()
-            
-            // Start output reader thread
-            startOutputReader()
-            
             // Start memory monitoring
             startMemoryMonitor()
             
@@ -303,11 +313,16 @@ class RustAgentService : Service() {
     }
     
     /**
-     * Stops the Rust Agent process gracefully
+     * Stops the Rust Agent gracefully
      * Requirements: 4.3
+     *
+     * Note: the native Rust server is started via a JNI call (not a spawned
+     * `Process`), so there is currently no handle to gracefully shut down
+     * the actix server itself from here. This stops what we do control
+     * (the fallback server and memory monitor) and updates local state.
      */
     private fun stopRustAgent() {
-        Log.i(TAG, "Stopping Rust Agent process...")
+        Log.i(TAG, "Stopping Rust Agent...")
         
         isRunning.set(false)
         
@@ -319,101 +334,9 @@ class RustAgentService : Service() {
             Log.i(TAG, "Fallback server stopped")
         }
         
-        // Stop monitor threads
-        monitorThread?.interrupt()
-        monitorThread = null
-        
         stopMemoryMonitor()
         
-        // Terminate Rust process
-        rustProcess?.let { process ->
-            try {
-                // Try graceful shutdown first
-                process.destroy()
-                
-                // Wait for process to terminate (with timeout)
-                val terminated = process.waitFor()
-                
-                if (terminated == 0) {
-                    Log.i(TAG, "Rust Agent stopped gracefully")
-                } else {
-                    Log.w(TAG, "Rust Agent exited with code: $terminated")
-                }
-                
-            } catch (e: InterruptedException) {
-                Log.w(TAG, "Interrupted while waiting for process termination")
-                // Force kill if graceful shutdown fails
-                process.destroyForcibly()
-            } catch (e: Exception) {
-                Log.e(TAG, "Error stopping Rust Agent", e)
-                process.destroyForcibly()
-            }
-        }
-        
-        rustProcess = null
-        Log.i(TAG, "Rust Agent process stopped")
-    }
-    
-    /**
-     * Starts a thread to monitor the Rust Agent process
-     * Requirements: 4.4, 4.6
-     */
-    private fun startProcessMonitor() {
-        monitorThread = thread(name = "RustAgentMonitor") {
-            try {
-                Log.d(TAG, "Process monitor thread started")
-                
-                val exitCode = rustProcess?.waitFor()
-                
-                Log.w(TAG, "Rust Agent process exited with code: $exitCode")
-                
-                isRunning.set(false)
-                
-                // Check if this was an unexpected crash
-                if (exitCode != null && exitCode != 0) {
-                    Log.e(TAG, "Rust Agent crashed with exit code: $exitCode")
-                    
-                    // Collect crash information
-                    val errorOutput = try {
-                        rustProcess?.errorStream?.bufferedReader()?.readText()
-                    } catch (e: Exception) {
-                        null
-                    }
-                    
-                    collectCrashLog(exitCode, errorOutput)
-                    scheduleRestart()
-                } else {
-                    Log.i(TAG, "Rust Agent exited normally")
-                }
-                
-            } catch (e: InterruptedException) {
-                Log.d(TAG, "Process monitor thread interrupted")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error in process monitor", e)
-                collectCrashLog(null, e.message)
-                scheduleRestart()
-            }
-        }
-    }
-    
-    /**
-     * Starts a thread to read and log Rust Agent output
-     */
-    private fun startOutputReader() {
-        thread(name = "RustAgentOutputReader") {
-            try {
-                rustProcess?.inputStream?.let { inputStream ->
-                    BufferedReader(InputStreamReader(inputStream)).use { reader ->
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            Log.d(TAG, "[Rust Agent] $line")
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error reading Rust Agent output", e)
-            }
-        }
+        Log.i(TAG, "Rust Agent stop requested")
     }
     
     /**
@@ -464,53 +387,6 @@ class RustAgentService : Service() {
     
     // ========== Crash Log Collection ==========
     // Requirements: 7.2
-    
-    /**
-     * Collects crash information and writes to log file
-     */
-    private fun collectCrashLog(exitCode: Int?, errorOutput: String?) {
-        try {
-            val crashLogFile = File(filesDir, CRASH_LOG_FILE)
-            
-            // Check file size and rotate if needed
-            if (crashLogFile.exists() && crashLogFile.length() > MAX_CRASH_LOG_SIZE) {
-                Log.i(TAG, "Crash log file too large, rotating...")
-                crashLogFile.delete()
-            }
-            
-            val timestamp = java.text.SimpleDateFormat(
-                "yyyy-MM-dd HH:mm:ss",
-                java.util.Locale.getDefault()
-            ).format(java.util.Date())
-            
-            val crashInfo = buildString {
-                appendLine("=== Rust Agent Crash Report ===")
-                appendLine("Timestamp: $timestamp")
-                appendLine("Exit Code: $exitCode")
-                appendLine("Restart Attempts: $restartAttempts")
-                appendLine("Time Since Last Crash: ${System.currentTimeMillis() - lastCrashTime}ms")
-                appendLine("Memory Usage: ${getMemoryUsageMB()}MB")
-                appendLine()
-                
-                if (errorOutput != null) {
-                    appendLine("Error Output:")
-                    appendLine(errorOutput)
-                    appendLine()
-                }
-                
-                appendLine("=== End Report ===")
-                appendLine()
-            }
-            
-            crashLogFile.appendText(crashInfo)
-            lastCrashTime = System.currentTimeMillis()
-            
-            Log.i(TAG, "Crash log written to: ${crashLogFile.absolutePath}")
-            
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to write crash log", e)
-        }
-    }
     
     /**
      * Reads recent crash logs

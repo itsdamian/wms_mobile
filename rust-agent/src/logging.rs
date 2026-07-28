@@ -17,6 +17,15 @@ pub fn init_logger() {
 }
 
 /// Initialize the logging system with a specific log level
+///
+/// Safe to call more than once within the same process (e.g. if the native
+/// library is re-entered after the app was swiped from recents but the
+/// process survived): `env_logger`'s global logger can only be installed
+/// once, and calling `.init()` a second time panics. Since this function
+/// runs inside a JNI entry point, a panic here would unwind into an
+/// `extern "C"` boundary and abort the whole process (SIGABRT), crashing the
+/// app. We use `.try_init()` instead, which returns an error instead of
+/// panicking if a logger is already installed.
 pub fn init_logger_with_level(level: LevelFilter) {
     // Initialize the log buffer
     {
@@ -24,7 +33,7 @@ pub fn init_logger_with_level(level: LevelFilter) {
         *buffer = Some(VecDeque::with_capacity(MAX_LOG_ENTRIES));
     }
 
-    Builder::new()
+    let result = Builder::new()
         .target(Target::Stdout)
         .filter_level(level)
         .format(|buf, record| {
@@ -43,9 +52,15 @@ pub fn init_logger_with_level(level: LevelFilter) {
 
             writeln!(buf, "{}", log_line)
         })
-        .init();
+        .try_init();
 
-    log::info!("Logging system initialized with level: {:?}", level);
+    match result {
+        Ok(_) => log::info!("Logging system initialized with level: {:?}", level),
+        Err(e) => log::warn!(
+            "Logging system already initialized, skipping re-init (level: {:?}): {}",
+            level, e
+        ),
+    }
 }
 
 /// Add a log entry to the in-memory buffer with rotation

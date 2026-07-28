@@ -7,6 +7,8 @@ use jni::JNIEnv;
 use jni::objects::JClass;
 #[cfg(target_os = "android")]
 use jni::sys::jint;
+#[cfg(target_os = "android")]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod server;
 pub mod bluetooth;
@@ -17,15 +19,51 @@ pub mod error;
 mod logging;
 mod config;
 
+/// Guards against the native server being started more than once inside the
+/// same process. The Android service currently has no way to gracefully
+/// shut down the actix server started here (it's a JNI call, not a spawned
+/// `Process`), so if the app is swiped from recents without the OS killing
+/// the process, a second launch would call this entry point again while the
+/// first server (and its tokio runtime, global logger, etc.) is still
+/// running. Re-running that initialization is not safe (e.g. the global
+/// logger can only be installed once), so we short-circuit here instead.
+#[cfg(target_os = "android")]
+static SERVER_STARTED: AtomicBool = AtomicBool::new(false);
+
 /// JNI entry point for Android
+///
+/// Wrapped in `catch_unwind` because a panic unwinding across this
+/// `extern "C"` boundary would otherwise abort the whole process (SIGABRT),
+/// crashing the app instead of just failing this call.
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "C" fn Java_com_wms_pda_printAgent_RustAgentService_startRustServerNative(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     port: jint,
     config_path: jni::objects::JString,
 ) -> jint {
+    if SERVER_STARTED.swap(true, Ordering::SeqCst) {
+        log::warn!("startRustServerNative called again in the same process; ignoring");
+        return 0;
+    }
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        start_server_inner(env, port, config_path)
+    }));
+
+    match result {
+        Ok(code) => code,
+        Err(_) => {
+            log::error!("Panic caught while starting Rust server; reporting failure instead of aborting");
+            SERVER_STARTED.store(false, Ordering::SeqCst);
+            -1
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn start_server_inner(mut env: JNIEnv, port: jint, config_path: jni::objects::JString) -> jint {
     // Initialize JavaVM for Bluetooth JNI calls
     if let Ok(vm) = env.get_java_vm() {
         bluetooth::init_java_vm(vm);
