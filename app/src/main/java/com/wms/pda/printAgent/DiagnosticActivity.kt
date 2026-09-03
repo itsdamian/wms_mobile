@@ -11,6 +11,7 @@ import android.widget.TextView
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -188,7 +189,28 @@ class DiagnosticActivity : AppCompatActivity() {
         }
         
         buttonLayout.addView(row3)
-        
+
+        // 第四行按鈕 - 閃退紀錄（不需要 adb/root 即可查看，供無法接電腦的場域使用）
+        val row4 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        Button(this).apply {
+            text = "查看閃退紀錄"
+            setOnClickListener { viewCrashLog() }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            row4.addView(this)
+        }
+
+        Button(this).apply {
+            text = "清除閃退紀錄"
+            setOnClickListener { clearCrashLog() }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            row4.addView(this)
+        }
+
+        buttonLayout.addView(row4)
+
         layout.addView(buttonLayout)
         
         // 日誌區域
@@ -359,6 +381,40 @@ class DiagnosticActivity : AppCompatActivity() {
     private fun clearLog() {
         logBuilder.clear()
         logTextView.text = "日誌已清除\n"
+    }
+
+    /**
+     * 顯示 rust_agent_crash.log 的內容（由 PDAApplication 的全域 uncaught
+     * exception handler 及 Rust 端的 crash_log 模組寫入）。設計上不需要
+     * adb/run-as/root，讓場域裝置在沒有連電腦的情況下也能直接確認閃退紀錄。
+     */
+    private fun viewCrashLog() {
+        log("=== 閃退紀錄 (rust_agent_crash.log) ===")
+        try {
+            val crashLogFile = File(filesDir, PDAApplication.CRASH_LOG_FILE)
+            if (!crashLogFile.exists()) {
+                log("目前沒有閃退紀錄")
+            } else {
+                log(crashLogFile.readText())
+            }
+        } catch (e: Exception) {
+            log("✗ 讀取閃退紀錄失敗: ${e.message}")
+        }
+        log("=== 閃退紀錄結束 ===")
+    }
+
+    private fun clearCrashLog() {
+        try {
+            val crashLogFile = File(filesDir, PDAApplication.CRASH_LOG_FILE)
+            val existed = crashLogFile.exists()
+            if (existed) {
+                crashLogFile.delete()
+            }
+            log(if (existed) "閃退紀錄已清除" else "沒有閃退紀錄可清除")
+            Toast.makeText(this, "閃退紀錄已清除", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            log("✗ 清除閃退紀錄失敗: ${e.message}")
+        }
     }
     
     private fun checkStatus() {
