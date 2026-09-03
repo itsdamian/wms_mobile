@@ -35,8 +35,10 @@ class RustAgentService : Service() {
         private const val MEMORY_WARNING_THRESHOLD_MB = 100
         private const val MEMORY_CHECK_INTERVAL_MS = 30000L // 30 seconds
         
-        // Crash log file
-        private const val CRASH_LOG_FILE = "rust_agent_crash.log"
+        // Crash log file - written by PDAApplication's uncaught exception
+        // handler (Kotlin/Java crashes) and by the Rust crash_log module
+        // (native panics); this class only reads/clears it.
+        private const val CRASH_LOG_FILE = PDAApplication.CRASH_LOG_FILE
         
         // Load native library
         init {
